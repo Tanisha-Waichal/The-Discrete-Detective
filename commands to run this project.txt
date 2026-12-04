@@ -1,0 +1,7 @@
+first connect to mongodb then execute this commands ok if error is coming check for ip address in mongoDb
+
+1. cd "e:\MERN REACT JS\discrete-detective\server"                                                                      
+
+2. node server.js  
+
+3. npm run dev
