@@ -29,7 +29,17 @@ export default function TopBar({ onMenuClick }) {
   // MUI Menu anchors
   const [diffAnchor, setDiffAnchor] = useState(null);
 
+  // `difficulty` from context is expected to be a key of DIFFICULTY_CONFIG
+  // (e.g. "easy" | "medium" | "hard"). Falls back to medium if it isn't.
   const currentDiffConfig = DIFFICULTY_CONFIG[difficulty] || DIFFICULTY_CONFIG.medium;
+
+  // TEMP DEBUG: remove once the difficulty switch works.
+  // console.log("difficulty:", difficulty, "keys:", Object.keys(DIFFICULTY_CONFIG));
+
+  const handleSelectDifficulty = (key) => {
+    setDifficulty(key);
+    setDiffAnchor(null);
+  };
 
   return (
     <header className="topbar material-topbar">
@@ -70,14 +80,13 @@ export default function TopBar({ onMenuClick }) {
             }}
           >
             <div key="diff-menu-header" className="menu-header-label">DIFFICULTY & CLOCK DURATION</div>
-            {Object.values(DIFFICULTY_CONFIG).map((d) => (
+
+            {/* Use the config KEY (not d.level) so it always matches DIFFICULTY_CONFIG[difficulty] */}
+            {Object.entries(DIFFICULTY_CONFIG).map(([key, d]) => (
               <MenuItem
-                key={d.level}
-                selected={difficulty === d.level}
-                onClick={() => {
-                  setDifficulty(d.level);
-                  setDiffAnchor(null);
-                }}
+                key={key}
+                selected={difficulty === key}
+                onClick={() => handleSelectDifficulty(key)}
                 className="mui-topbar-menuitem"
               >
                 <span className="diff-badge-indicator" style={{ color: d.color }}>●</span>

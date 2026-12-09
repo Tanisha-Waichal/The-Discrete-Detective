@@ -12,8 +12,40 @@ import { useLanguage } from "../../context/LanguageContext";
 const RADIUS = 19;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
+// Single source of truth for game difficulty.
+const DIFFICULTY_CONFIG = {
+  easy: {
+    duration: 120,
+    label: "EASY",
+  },
+  medium: {
+    duration: 90,
+    label: "MEDIUM",
+  },
+  hard: {
+    duration: 60,
+    label: "HARD",
+  },
+};
+
+function normalizeDifficulty(value) {
+  const normalized = String(value || "medium")
+    .trim()
+    .toLowerCase();
+
+  if (["easy", "beginner"].includes(normalized)) {
+    return "easy";
+  }
+
+  if (["hard", "expert"].includes(normalized)) {
+    return "hard";
+  }
+
+  return "medium";
+}
+
 export default function CountdownTimer({
-  duration = 90,
+  duration,
   isSolved = false,
   onTimeout,
   onTimeUpdate,
@@ -21,16 +53,43 @@ export default function CountdownTimer({
 }) {
   const { t } = useLanguage();
 
-  const [timeLeft, setTimeLeft] = useState(duration);
+  const normalizedDifficulty = normalizeDifficulty(difficulty);
+
+  // If a recognized duration is supplied, use it to identify
+  // the actual difficulty too. This prevents mismatched badges.
+  const suppliedDuration = Number(duration);
+
+  const durationDifficulty = Object.keys(DIFFICULTY_CONFIG).find(
+    (key) =>
+      duration !== undefined &&
+      Number.isFinite(suppliedDuration) &&
+      suppliedDuration === DIFFICULTY_CONFIG[key].duration
+  );
+
+  const activeDifficulty =
+    durationDifficulty || normalizedDifficulty;
+
+  const activeDuration =
+    duration !== undefined &&
+    Number.isFinite(suppliedDuration) &&
+    suppliedDuration > 0
+      ? suppliedDuration
+      : DIFFICULTY_CONFIG[normalizedDifficulty].duration;
+
+  const difficultyLabel =
+    DIFFICULTY_CONFIG[activeDifficulty].label;
+
+  const [timeLeft, setTimeLeft] = useState(activeDuration);
   const [isPaused, setIsPaused] = useState(false);
   const [hasTimedOut, setHasTimedOut] = useState(false);
 
-  const timeRef = useRef(duration);
+  const timeRef = useRef(activeDuration);
   const intervalRef = useRef(null);
   const timeoutCallback = useRef(onTimeout);
   const updateCallback = useRef(onTimeUpdate);
   const timeoutCalled = useRef(false);
 
+  // Keep callbacks up to date without restarting the timer.
   useEffect(() => {
     timeoutCallback.current = onTimeout;
   }, [onTimeout]);
@@ -39,18 +98,26 @@ export default function CountdownTimer({
     updateCallback.current = onTimeUpdate;
   }, [onTimeUpdate]);
 
-  // Reset when duration changes
+  // Reset whenever the selected mode or its duration changes.
   useEffect(() => {
     clearInterval(intervalRef.current);
 
-    timeRef.current = duration;
-    setTimeLeft(duration);
+    timeRef.current = activeDuration;
+
+    setTimeLeft(activeDuration);
     setIsPaused(false);
     setHasTimedOut(false);
-    timeoutCalled.current = false;
-  }, [duration]);
 
-  // Countdown
+    timeoutCalled.current = false;
+
+    updateCallback.current?.(activeDuration);
+
+    return () => {
+      clearInterval(intervalRef.current);
+    };
+  }, [activeDuration, activeDifficulty]);
+
+  // Countdown logic.
   useEffect(() => {
     if (isSolved || isPaused || hasTimedOut) {
       clearInterval(intervalRef.current);
@@ -62,10 +129,12 @@ export default function CountdownTimer({
 
       timeRef.current = next;
       setTimeLeft(next);
+
       updateCallback.current?.(next);
 
       if (next === 0) {
         clearInterval(intervalRef.current);
+
         setHasTimedOut(true);
 
         if (!timeoutCalled.current) {
@@ -75,44 +144,51 @@ export default function CountdownTimer({
       }
     }, 1000);
 
-    return () => clearInterval(intervalRef.current);
+    return () => {
+      clearInterval(intervalRef.current);
+    };
   }, [isSolved, isPaused, hasTimedOut]);
 
-  // Pause / Resume
+  // Pause / Resume.
   const togglePause = useCallback(() => {
     if (isSolved || hasTimedOut) return;
-    setIsPaused((prev) => !prev);
+
+    setIsPaused((previous) => !previous);
   }, [isSolved, hasTimedOut]);
 
-  // Format time
+  // Format countdown.
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
 
-  const formattedTime = `${String(minutes).padStart(2, "0")}:${String(
-    seconds
-  ).padStart(2, "0")}`;
+  const formattedTime =
+    `${String(minutes).padStart(2, "0")}:` +
+    `${String(seconds).padStart(2, "0")}`;
 
-  // Progress ring
+  // Circular progress.
   const percentage =
-    duration > 0 ? Math.max(0, (timeLeft / duration) * 100) : 0;
+    activeDuration > 0
+      ? Math.max(0, (timeLeft / activeDuration) * 100)
+      : 0;
 
   const offset =
-    CIRCUMFERENCE - (CIRCUMFERENCE * percentage) / 100;
+    CIRCUMFERENCE -
+    (CIRCUMFERENCE * percentage) / 100;
 
-  // Timer states
-  const isCritical = timeLeft <= 15 && timeLeft > 0 && !isSolved;
+  // Timer warning states.
+  const isCritical =
+    timeLeft <= 15 && timeLeft > 0 && !isSolved;
+
   const isWarning =
     timeLeft <= 45 && timeLeft > 15 && !isSolved;
 
-  const timerColor = hasTimedOut || isCritical
-    ? "#FF626B"
-    : isWarning
-    ? "#E5B354"
-    : isSolved
-    ? "#2DD4A0"
-    : "#38BDF8";
-
-  const difficultyName = String(difficulty).toLowerCase();
+  const timerColor =
+    hasTimedOut || isCritical
+      ? "#FF626B"
+      : isWarning
+      ? "#E5B354"
+      : isSolved
+      ? "#2DD4A0"
+      : "#38BDF8";
 
   return (
     <>
@@ -127,7 +203,8 @@ export default function CountdownTimer({
           background: #111827;
           color: #e8edf7;
           box-shadow: 0 12px 30px rgba(0,0,0,.18);
-          transition: border-color .25s ease, box-shadow .25s ease;
+          transition: border-color .25s ease,
+                      box-shadow .25s ease;
         }
 
         .timer-clock-card {
@@ -162,7 +239,8 @@ export default function CountdownTimer({
         }
 
         .timer-fill {
-          transition: stroke-dashoffset 1s linear, stroke .25s ease;
+          transition: stroke-dashoffset 1s linear,
+                      stroke .25s ease;
         }
 
         .timer-center-icon {
@@ -170,7 +248,6 @@ export default function CountdownTimer({
           inset: 0;
           display: grid;
           place-items: center;
-          color: #38bdf8;
           pointer-events: none;
         }
 
@@ -205,9 +282,17 @@ export default function CountdownTimer({
           letter-spacing: .12em;
         }
 
-        .timer-status.paused { color: #e5b354; }
-        .timer-status.expired { color: #ff626b; }
-        .timer-status.completed { color: #2dd4a0; }
+        .timer-status.paused {
+          color: #e5b354;
+        }
+
+        .timer-status.expired {
+          color: #ff626b;
+        }
+
+        .timer-status.completed {
+          color: #2dd4a0;
+        }
 
         .timer-pause-btn {
           display: grid;
@@ -249,11 +334,9 @@ export default function CountdownTimer({
           border: 1px solid #34445d;
           border-radius: 999px;
           background: #111b2b;
-          color: #c8d2e3;
           font-size: 11px;
           font-weight: 700;
           letter-spacing: .08em;
-          text-transform: uppercase;
         }
 
         .difficulty-dot {
@@ -269,7 +352,7 @@ export default function CountdownTimer({
           border-color: rgba(45,212,160,.45);
         }
 
-        .diff-medium, .diff-standard {
+        .diff-medium {
           color: #e5b354;
           border-color: rgba(229,179,84,.45);
         }
@@ -286,10 +369,6 @@ export default function CountdownTimer({
 
         .timer-critical .timer-clock-card {
           border-color: rgba(255,98,107,.25);
-        }
-
-        .timer-critical .timer-center-icon {
-          color: #ff626b;
         }
 
         .timer-expired {
@@ -440,11 +519,15 @@ export default function CountdownTimer({
             </strong>
 
             {isPaused && !isSolved && !hasTimedOut && (
-              <span className="timer-status paused">PAUSED</span>
+              <span className="timer-status paused">
+                PAUSED
+              </span>
             )}
 
             {hasTimedOut && (
-              <span className="timer-status expired">TIME EXPIRED</span>
+              <span className="timer-status expired">
+                TIME EXPIRED
+              </span>
             )}
 
             {isSolved && (
@@ -463,14 +546,18 @@ export default function CountdownTimer({
               title={isPaused ? "Resume timer" : "Pause timer"}
               aria-label={isPaused ? "Resume timer" : "Pause timer"}
             >
-              {isPaused ? <Play size={17} /> : <Pause size={17} />}
+              {isPaused ? (
+                <Play size={17} />
+              ) : (
+                <Pause size={17} />
+              )}
             </button>
           )}
 
-          {/* Difficulty */}
-          <div className={`timer-difficulty diff-${difficultyName}`}>
+          {/* Synchronized Difficulty Badge */}
+          <div className={`timer-difficulty diff-${activeDifficulty}`}>
             <span className="difficulty-dot" />
-            <span>{difficultyName}</span>
+            <span>{difficultyLabel}</span>
           </div>
 
         </div>
